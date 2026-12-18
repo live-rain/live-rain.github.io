@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#05080e">
+  <title>Live Rain Window</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 400 13px/1.4 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+      --glass: rgba(14, 19, 28, .68);
+      --line: rgba(255,255,255,.13);
+      --ink: #eef2f7;
+      --warm: #ffe2b0;
+    }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #05080e; color: var(--ink); }
+    button { font: inherit; color: inherit; }
+    #c, #ov {
+      position: fixed;
+      inset: 0;
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    #c { z-index: 0; touch-action: none; cursor: crosshair; }
+    #ov { z-index: 1; pointer-events: none; }
+    #xmas { position: fixed; inset: 0; width: 100%; height: 100%;     z-index: 1; pointer-events: none; filter: blur(.45px); }
+    #xmas[hidden] { display: none; }
+    #dim, #flash { position: fixed; inset: 0; pointer-events: none; }
+    #dim { z-index: 2; background: #000; opacity: 0; }
+    #flash { z-index: 6; background: #fff; opacity: 0; }
+    .hud { position: fixed; z-index: 4; transition: opacity 1.2s ease; }
+    body.idle .hud { opacity: 0; pointer-events: none; }
+    body.idle #c { cursor: none; }
+    #top {
+      top: 0;
+      left: 0;
+      right: 0;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: max(18px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) 0 max(22px, env(safe-area-inset-left));
+      pointer-events: none;
+    }
+    .brand { min-width: 0; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    #status {
+      margin: 0;
+      color: rgba(238,242,247,.76);
+      font-size: 11px;
+      letter-spacing: .06em;
+      text-shadow: 0 1px 9px rgba(0,0,0,.8);
+    }
+    .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; pointer-events: auto; }
+    .btn, .scenes, .addons, #bScene {
+      border: 1px solid var(--line);
+      background: var(--glass);
+      box-shadow: 0 10px 30px rgba(0,0,0,.28), inset 0 1px rgba(255,255,255,.06);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+    .btn {
+      position: relative;
+      display: inline-flex;
+      height: 40px;
+      align-items: center;
+      gap: 8px;
+      padding: 0 13px;
+      border-radius: 999px;
+      color: rgba(255,255,255,.94);
+      cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { border-color: rgba(255,255,255,.34); color: #fff; }
+    .btn:disabled { opacity: .7; cursor: not-allowed; }
+    .btn svg { width: 16px; height: 16px; flex: none; }
+    .lbl { white-space: nowrap; letter-spacing: .04em; font-weight: 300; }
+    .btn[aria-pressed="true"] { color: var(--warm); border-color: rgba(255,220,160,.45); }
+    .badge { display: none; }
+    .badge.on { display: inline-block; }
+    #bot { bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }
+    #bot { display: flex; gap: 8px; align-items: center; }
+    .scenes, .addons { display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 999px; }
+    .addons button { cursor: pointer; }
+    .scenes button, .addons button {
+      height: 36px;
+      padding: 0 14px;
+      border: 1px solid transparent;
+      border-radius: 999px;
+      background: transparent;
+      color: rgba(255,255,255,.94);
+      cursor: default;
+    }
+    .scenes button.on, .addons button.on { background: rgba(255,255,255,.13); border-color: rgba(255,255,255,.2); }
+    .dot { display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: #9ee6c1; box-shadow: 0 0 8px #9ee6c1; vertical-align: 1px; }
+    #hint, #toast {
+      position: fixed;
+      z-index: 5;
+      left: 50%;
+      transform: translateX(-50%);
+      pointer-events: none;
+      color: rgba(255,255,255,.82);
+      text-align: center;
+      text-shadow: 0 1px 10px rgba(0,0,0,.8);
+    }
+    #hint { bottom: max(72px, calc(72px + env(safe-area-inset-bottom))); width: min(92vw, 520px); font-size: 12px; letter-spacing: .05em; }
+    #toast { top: 84px; border-radius: 999px; padding: 7px 16px; background: var(--glass); font-size: 11px; }
+    #pop { display: none; }
+    #bScene, #bMenu, #menu { display: none; }
+    .wallonly { display: none; }
+    body.wall .wallonly { display: inline-flex; }
+    body.wall .actions { position: fixed; right: 12px; top: 48%; flex-wrap: nowrap; }
+    body.wall #bPost .lbl, body.wall #bSleep .lbl { display: none; }
+    body.wall #bot { display: none; }
+    body.wall.sheet #bot { display: block; bottom: 90px; }
+    body.wall.sheet .scenes { display: flex; }
+    body.wall #bScene { display: inline-flex; align-items: center; height: 40px; padding: 0 14px; border-radius: 999px; }
+    body.wall #top { align-items: flex-start; }
+    body.wall .brand { display: none; }
+    #hint, #toast { opacity: 0; transition: opacity .3s ease; }
+    #hint.show, #toast.show { opacity: 1; }
+    button:focus-visible { outline: 2px solid var(--warm); outline-offset: 3px; }
+    @media (max-width: 680px) {
+      #top { align-items: center; flex-direction: column; gap: 9px; padding-top: max(14px, env(safe-area-inset-top)); }
+      .actions { gap: 6px; }
+      .btn { width: 40px; height: 40px; justify-content: center; padding: 0; }
+      .btn .lbl { display: none; }
+      #status { font-size: 10px; text-align: center; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c" aria-label="Live view through a rain-streaked observatory window over misty hills and a lake. Drag to clear the fog."></canvas>
+  <canvas id="ov" aria-hidden="true"></canvas>
+  <canvas id="xmas" aria-hidden="true" hidden></canvas>
+  <div id="dim" aria-hidden="true"></div>
+  <div id="flash" aria-hidden="true"></div>
+
+  <header id="top" class="hud">
+    <div class="brand">
+      <h1 class="sr-only">Live Rain Window</h1>
+      <p id="status" aria-live="polite">Live · loading local time</p>
+    </div>
+    <button id="bScene" class="wallonly" type="button" aria-label="Current scene" aria-expanded="false">
+      <i class="dot"></i><span id="sceneLbl">Live</span>
+    </button>
+    <div class="actions" aria-label="Window controls">
+      <button id="bWeather" class="btn" type="button" disabled title="Live weather sync requires an internet connection">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 21s-6.5-5.6-6.5-11A6.5 6.5 0 0 1 18.5 10c0 5.4-6.5 11-6.5 11z"></path><circle cx="12" cy="10" r="2.4"></circle></svg>
+        <span class="lbl" id="wxLbl">My weather</span>
+      </button>
+      <button id="bSound" class="btn" type="button" aria-label="Sound (S)" aria-pressed="false" title="Sound (S)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"></path><path id="sndWave" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" opacity=".25"></path></svg>
+        <span class="lbl" id="sndLbl">Sound off</span>
+      </button>
+      <button id="bSleep" class="btn" type="button" aria-label="Sleep timer (T)" aria-pressed="false" title="Sleep timer (T)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg>
+        <span class="lbl" id="sleepLbl">Sleep</span><span class="badge" id="sleepBadge"></span>
+      </button>
+      <button id="bPost" class="btn" type="button" aria-label="Save a postcard (P)" title="Save a postcard (P)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+        <span class="lbl">Postcard</span>
+      </button>
+      <button id="bFull" class="btn" type="button" aria-label="Fullscreen window mode (F)" aria-pressed="false" title="Fullscreen (F)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"></path></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="hint" role="status">Drag slowly to clear the fog · sweep fast to wipe it · double-click to breathe on the glass</div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="pop" aria-hidden="true" hidden>
+    <p id="popMsg"></p>
+    <button id="useArea" type="button">Use my area</button>
+    <button id="useLoc" type="button">Use exact location</button>
+    <button id="unsync" type="button" hidden>Stop syncing</button>
+  </div>
+
+  <footer id="bot" class="hud">
+    <nav class="scenes" aria-label="Current scene">
+      <button data-scene="live" class="on live" type="button" aria-pressed="true"><i class="dot"></i>Live</button>
+    </nav>
+    <nav class="addons" aria-label="Add-ons">
+            <button id="bXmas" type="button" aria-pressed="false" title="Toggle Christmas add-on">🎄 Christmas</button>
+    </nav>
+  </footer>
+
+  <script>
+    document.querySelector("#bScene").addEventListener("click", event => {
+      const open = !document.body.classList.contains("sheet");
+      document.body.classList.toggle("sheet", open);
+      event.currentTarget.setAttribute("aria-expanded", String(open));
+    });
+  </script>
+  <script src="/christmas.js"></script>
+  <script type="module" src="/_astro/index.astro_astro_type_script_index_0_lang.BEPIl8jT.js"></script>
+</body>
+</html>
